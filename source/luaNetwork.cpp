@@ -125,6 +125,7 @@ static char asyncUseragent[256];
 static uint8_t asyncMethod;
 static char asyncPostdata[2048];
 static int asyncPostsize;
+static char asyncHeaders[2048]; // Added for custom headers
 
 static int downloadThread(unsigned int args, void* arg) {
 	int file = 0;
@@ -177,10 +178,24 @@ static int downloadThread(unsigned int args, void* arg) {
 	curl_easy_setopt(curl_handle, CURLOPT_HEADERFUNCTION, header_cb);
 	curl_easy_setopt(curl_handle, CURLOPT_HEADERDATA, NULL);
 	struct curl_slist *headerchunk = NULL;
-	headerchunk = curl_slist_append(headerchunk, "Accept: */*");
-	headerchunk = curl_slist_append(headerchunk, "Content-Type: application/json");
-	headerchunk = curl_slist_append(headerchunk, "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36");
-	headerchunk = curl_slist_append(headerchunk, "Content-Length: 0");
+	
+	// Parse custom headers if provided
+	if (strlen(asyncHeaders) > 0) {
+		char *headers_copy = strdup(asyncHeaders);
+		char *header_line = strtok(headers_copy, "\n");
+		while (header_line != NULL) {
+			headerchunk = curl_slist_append(headerchunk, header_line);
+			header_line = strtok(NULL, "\n");
+		}
+		free(headers_copy);
+	} else {
+		// Default headers
+		headerchunk = curl_slist_append(headerchunk, "Accept: */*");
+		headerchunk = curl_slist_append(headerchunk, "Content-Type: application/json");
+		headerchunk = curl_slist_append(headerchunk, "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36");
+		headerchunk = curl_slist_append(headerchunk, "Content-Length: 0");
+	}
+	
 	curl_easy_setopt(curl_handle, CURLOPT_HTTPHEADER, headerchunk);
 	curl_easy_perform(curl_handle);
 	curl_slist_free_all(headerchunk);
@@ -665,7 +680,7 @@ static int lua_downloadasync(lua_State *L) {
 static int lua_string(lua_State *L) {
 	int argc = lua_gettop(L);
 #ifndef SKIP_ERROR_HANDLING
-	if (argc < 1 || argc > 4)
+	if (argc < 1 || argc > 5)
 		return luaL_error(L, "wrong number of arguments");
 	if (asyncMode != DOWNLOAD_END)
 		return luaL_error(L, "cannot download file when async download is active");
@@ -676,6 +691,7 @@ static int lua_string(lua_State *L) {
 	const char *useragent = (argc >= 2) ? luaL_checkstring(L,2) : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36";
 	uint8_t method = (argc >= 3) ? luaL_checkinteger(L,3) : SCE_HTTP_METHOD_GET;
 	const char *postdata = (argc >= 4) ? luaL_checkstring(L,4) : NULL;
+	const char *headers = (argc >= 5) ? luaL_checkstring(L,5) : NULL; // New parameter for custom headers
 	int postsize = (argc >= 4) ? strlen(postdata) : 0;
 	curl_easy_reset(curl_handle);
 	curl_easy_setopt(curl_handle, CURLOPT_URL, url);
@@ -709,10 +725,24 @@ static int lua_string(lua_State *L) {
 	curl_easy_setopt(curl_handle, CURLOPT_HEADERFUNCTION, header_cb);
 	curl_easy_setopt(curl_handle, CURLOPT_HEADERDATA, NULL);
 	struct curl_slist *headerchunk = NULL;
-	headerchunk = curl_slist_append(headerchunk, "Accept: */*");
-	headerchunk = curl_slist_append(headerchunk, "Content-Type: application/json");
-	headerchunk = curl_slist_append(headerchunk, "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36");
-	headerchunk = curl_slist_append(headerchunk, "Content-Length: 0");
+	
+	// Parse custom headers if provided
+	if (headers != NULL && strlen(headers) > 0) {
+		char *headers_copy = strdup(headers);
+		char *header_line = strtok(headers_copy, "\n");
+		while (header_line != NULL) {
+			headerchunk = curl_slist_append(headerchunk, header_line);
+			header_line = strtok(NULL, "\n");
+		}
+		free(headers_copy);
+	} else {
+		// Default headers
+		headerchunk = curl_slist_append(headerchunk, "Accept: */*");
+		headerchunk = curl_slist_append(headerchunk, "Content-Type: application/json");
+		headerchunk = curl_slist_append(headerchunk, "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36");
+		headerchunk = curl_slist_append(headerchunk, "Content-Length: 0");
+	}
+	
 	curl_easy_setopt(curl_handle, CURLOPT_HTTPHEADER, headerchunk);
 	curl_easy_perform(curl_handle);
 	curl_slist_free_all(headerchunk);
@@ -725,7 +755,7 @@ static int lua_string(lua_State *L) {
 static int lua_stringasync(lua_State *L){
 	int argc = lua_gettop(L);
 #ifndef SKIP_ERROR_HANDLING
-	if (argc < 1 || argc > 4)
+	if (argc < 1 || argc > 5)
 		return luaL_error(L, "wrong number of arguments");
 	if (async_task_num == ASYNC_TASKS_MAX)
 		return luaL_error(L, "cannot start more async tasks.");
@@ -736,6 +766,7 @@ static int lua_stringasync(lua_State *L){
 	const char* useragent = (argc >= 2) ? luaL_checkstring(L,2) : "lpp-vita app";
 	asyncMethod = (argc >= 3) ? luaL_checkinteger(L,3) : SCE_HTTP_METHOD_GET;
 	const char* postdata = (argc >= 4) ? luaL_checkstring(L,4) : NULL;
+	const char* headers = (argc >= 5) ? luaL_checkstring(L,5) : NULL; // New parameter for custom headers
 	asyncPostsize = (argc >= 4) ? strlen(postdata) : 0;
 	sprintf(asyncUrl, url);
 	sprintf(asyncUseragent, useragent);
@@ -743,6 +774,10 @@ static int lua_stringasync(lua_State *L){
 		sprintf(asyncPostdata, postdata);
 	else
 		asyncPostdata[0] = 0;
+	if (headers != NULL)
+		sprintf(asyncHeaders, headers);
+	else
+		asyncHeaders[0] = 0;
 	async_task_num++;
 	asyncMode = STRING_DOWNLOAD;
 	SceUID thd = sceKernelCreateThread("Net Downloader Thread", &downloadThread, 0x10000100, 0x100000, 0, 0, NULL);
